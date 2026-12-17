@@ -36,14 +36,43 @@ enum TitleBarDoubleClickAction: Equatable {
 /// window buttons in from the corner so they sit inside the floating sidebar. The strip holds the refresh
 /// button and the pull request's toolbar.
 struct WindowToolbarStrip: NSViewRepresentable {
+    let dashboardMode: Bool
+    let listWidth: CGFloat
+
     func makeNSView(context: Context) -> WindowToolbarStripView {
         WindowToolbarStripView()
     }
 
-    func updateNSView(_ nsView: WindowToolbarStripView, context: Context) {}
+    func updateNSView(_ nsView: WindowToolbarStripView, context: Context) {
+        nsView.updateDashboard(dashboardMode, listWidth: listWidth)
+    }
 }
 
 final class WindowToolbarStripView: NSView {
+    private var dashboardMode = false
+    private var splitWidth: CGFloat?
+
+    func updateDashboard(_ enabled: Bool, listWidth: CGFloat) {
+        guard enabled != dashboardMode else { return }
+        dashboardMode = enabled
+        // Wait for SwiftUI to apply the new minimum width before resizing this window.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.dashboardMode == enabled, let window = self.window,
+                  !window.styleMask.contains(.fullScreen) else { return }
+            var frame = window.frame
+            if enabled {
+                guard frame.width >= ListPaneLayout.minWindowWidth else { return }
+                self.splitWidth = frame.width
+                frame.size.width = ListPaneLayout.clampedWidth(listWidth, totalWidth: frame.width)
+            } else {
+                frame.size.width = self.splitWidth ?? ListPaneLayout.defaultWindowSize.width
+                self.splitWidth = nil
+                frame = window.constrainFrameRect(frame, to: window.screen)
+            }
+            window.setFrame(frame, display: true)
+        }
+    }
+
     static let toolbarIdentifier = "GithubPanel.titleBarStrip"
 
     override func viewDidMoveToWindow() {

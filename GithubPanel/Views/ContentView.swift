@@ -50,6 +50,7 @@ struct ContentView: View {
     @AppStorage(BotReviewer.defaultsKey, store: AppDefaults.store) private var botReviewerLogin = ""
     @AppStorage(Self.forLaterExpandedDefaultsKey, store: AppDefaults.store) private var isForLaterExpanded = true
     @AppStorage(CollapsedGroupsStorage.defaultsKey, store: AppDefaults.store) private var collapsedGroupsValue = ""
+    @AppStorage(ListPaneLayout.dashboardDefaultsKey, store: AppDefaults.store) private var dashboardMode = false
     @AppStorage(MyPullRequestSections.groupsByStatusDefaultsKey, store: AppDefaults.store) private var groupsByStatus = true
     private let minuteTicker = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     private let relativeFormatter: RelativeDateTimeFormatter = {
@@ -66,25 +67,27 @@ struct ContentView: View {
             let titleBarHeight = max(proxy.safeAreaInsets.top, Self.minimumTitleBarHeight)
             HStack(spacing: 0) {
                 listPane(titleBarHeight: titleBarHeight)
-                    .frame(width: ListPaneLayout.clampedWidth(listPaneWidth, totalWidth: proxy.size.width))
-                ListPaneDivider(width: $listPaneWidth, totalWidth: proxy.size.width)
-                detailPane
-                    .environment(\.titleBarHeight, titleBarHeight)
-                    // The pane floats in its own panel, like the sidebar, so it keeps inside the panel's corners.
-                    .clipShape(WindowBackdrop<EmptyView>.panelShape)
-                    .padding([.top, .trailing, .bottom], Theme.sidebarInset)
-                    .frame(minWidth: ListPaneLayout.minDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: dashboardMode ? proxy.size.width : ListPaneLayout.clampedWidth(listPaneWidth, totalWidth: proxy.size.width))
+                if !dashboardMode {
+                    ListPaneDivider(width: $listPaneWidth, totalWidth: proxy.size.width)
+                    detailPane
+                        .environment(\.titleBarHeight, titleBarHeight)
+                        // The pane floats in its own panel, like the sidebar, so it keeps inside the panel's corners.
+                        .clipShape(WindowBackdrop<EmptyView>.panelShape)
+                        .padding([.top, .trailing, .bottom], Theme.sidebarInset)
+                        .frame(minWidth: ListPaneLayout.minDetailWidth, maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .frame(minWidth: ListPaneLayout.minWindowWidth, minHeight: 500)
+        .frame(minWidth: dashboardMode ? ListPaneLayout.minWidth : ListPaneLayout.minWindowWidth, minHeight: 500)
         // The title bar area sits over the panes' backgrounds, so it takes clicks there, and under the controls
         // in the strip, so they take theirs. It only answers clicks in the title bar strip.
         .background(ZStack {
             paneBackgrounds
             TitleBarDoubleClickArea().ignoresSafeArea()
         })
-        .background(WindowToolbarStrip())
+        .background(WindowToolbarStrip(dashboardMode: dashboardMode, listWidth: listPaneWidth))
         .background(KeyCommandMonitor(handler: handleKeyCommand))
         .focusedSceneValue(\.pullRequestList, listActions)
         .onAppear {
@@ -116,7 +119,7 @@ struct ContentView: View {
     /// The window's background and the floating sidebar, drawn behind the whole window so they run up
     /// under the hidden title bar.
     private var paneBackgrounds: some View {
-        WindowBackdrop(listPaneWidth: listPaneWidth) { sidebarPanel }
+        WindowBackdrop(listPaneWidth: listPaneWidth, dashboardMode: dashboardMode) { sidebarPanel }
             .ignoresSafeArea()
     }
 
@@ -487,6 +490,9 @@ struct ContentView: View {
                 }
                 Divider()
                 pullRequestContextMenu(pr.reference, htmlURL: pr.htmlURL)
+                if let branch = pr.headRefName {
+                    Button("Copy Branch Name") { Pasteboard.copy(branch) }
+                }
                 mergeMethodMenu(for: pr)
             }
         }
@@ -681,6 +687,8 @@ struct ContentView: View {
                     }
                     .contextMenu {
                         pullRequestContextMenu(pr.reference, htmlURL: pr.htmlURL)
+                        Divider()
+                        Button("Hide Review Request") { monitor.hideReviewRequest(pr) }
                     }
             }
         }
@@ -923,8 +931,10 @@ struct ContentView: View {
             guard let url = selectedPullRequest?.htmlURL else { return false }
             NSWorkspace.shared.open(url)
         case .pageDown:
+            guard !dashboardMode else { return false }
             pageScroller.page(down: true)
         case .pageUp:
+            guard !dashboardMode else { return false }
             pageScroller.page(down: false)
         case .showShortcuts:
             openWindow(id: KeyboardShortcutsWindow.id)
@@ -1040,7 +1050,7 @@ struct ContentView: View {
         AppVisibility.show()
     }
 
-    /// Row clicks show the PR on the right and hand the keyboard back to the list; ⌘-click also opens it on GitHub.
+    /// Row clicks select the PR and hand the keyboard back to the list; ⌘-click also opens it on GitHub.
     private func didClickRow(_ htmlURL: URL) {
         NSApp.keyWindow?.endTyping()
         if NSEvent.modifierFlags.contains(.command) {
@@ -1070,6 +1080,7 @@ struct ContentView: View {
         Button("Open on GitHub") {
             NSWorkspace.shared.open(htmlURL)
         }
+        Button("Copy URL") { Pasteboard.copy(htmlURL.absoluteString) }
     }
 }
 

@@ -4,6 +4,7 @@ import AppKit
 /// Width rules for the pull request list on the left of the main window.
 /// The width is kept in UserDefaults so it survives selection changes and relaunches.
 enum ListPaneLayout {
+    static let dashboardDefaultsKey = "GithubPanel.dashboardMode"
     static let widthDefaultsKey = "GithubPanel.listPaneWidth"
     static let defaultWidth: CGFloat = 400
     /// Narrow enough to leave the pull request more room on small screens, wide enough for a My PRs card's
@@ -68,6 +69,7 @@ struct ListPaneDivider: View {
 /// window's edges and to each other.
 struct WindowBackdrop<Sidebar: View>: View {
     let listPaneWidth: Double
+    var dashboardMode = false
     @ViewBuilder let sidebar: () -> Sidebar
 
     static var panelShape: RoundedRectangle {
@@ -80,14 +82,18 @@ struct WindowBackdrop<Sidebar: View>: View {
             let detailLeading = listWidth + ListPaneLayout.dividerWidth
             ZStack(alignment: .topLeading) {
                 Theme.windowBackground
-                sidebar()
-                    .frame(width: listWidth - Theme.sidebarInset * 2 + ListPaneLayout.dividerWidth)
-                    .padding(Theme.sidebarInset)
-                Theme.contentBackground
-                    .clipShape(Self.panelShape)
-                    .glassEdges(in: Self.panelShape, shadowRadius: 18)
-                    .padding([.top, .trailing, .bottom], Theme.sidebarInset)
-                    .padding(.leading, detailLeading)
+                if dashboardMode {
+                    sidebar().padding(Theme.sidebarInset)
+                } else {
+                    sidebar()
+                        .frame(width: listWidth - Theme.sidebarInset * 2 + ListPaneLayout.dividerWidth)
+                        .padding(Theme.sidebarInset)
+                    Theme.contentBackground
+                        .clipShape(Self.panelShape)
+                        .glassEdges(in: Self.panelShape, shadowRadius: 18)
+                        .padding([.top, .trailing, .bottom], Theme.sidebarInset)
+                        .padding(.leading, detailLeading)
+                }
             }
         }
     }

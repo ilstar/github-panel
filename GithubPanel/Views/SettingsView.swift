@@ -9,6 +9,7 @@ struct SettingsView: View {
 
     @AppStorage(PullRequestTextSize.defaultsKey, store: AppDefaults.store) private var prTextSize = PullRequestTextSize.defaultSize
     @AppStorage(BotReviewer.defaultsKey, store: AppDefaults.store) private var botReviewerLogin = ""
+    @AppStorage(ListPaneLayout.dashboardDefaultsKey, store: AppDefaults.store) private var dashboardMode = false
     @AppStorage(MyPullRequestSections.groupsByStatusDefaultsKey, store: AppDefaults.store) private var groupsByStatus = true
     @AppStorage(SettingsTab.defaultsKey, store: AppDefaults.store) private var selectedTab: SettingsTab = .general
 
@@ -92,6 +93,10 @@ struct SettingsView: View {
             .onChange(of: appearance) { newValue in
                 newValue.apply()
             }
+            Toggle("Dashboard mode", isOn: $dashboardMode)
+            Text("Show only the sidebar. Right-click a PR for actions or open it in a new window.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Stepper("PR text size: \(PullRequestTextSize.clamped(prTextSize)) pt", value: Binding(
                 get: { PullRequestTextSize.clamped(prTextSize) },
                 set: { prTextSize = $0 }
