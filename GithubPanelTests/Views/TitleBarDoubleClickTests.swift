@@ -65,6 +65,29 @@ final class TitleBarDoubleClickTests: XCTestCase {
         XCTAssertTrue(hit(window, at: NSPoint(x: 40, y: 400 - 21)) is TitleBarDoubleClickView)
     }
 
+    @MainActor
+    func testDashboardRestoresSplitWindowWidth() async {
+        let window = makeStripWindow()
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 980, height: 600))
+        let strip = WindowToolbarStripView()
+        window.contentView = strip
+        let original = window.frame
+
+        strip.updateDashboard(true, listWidth: 410)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(window.frame.width, 410)
+        XCTAssertEqual(window.frame.height, original.height)
+
+        strip.updateDashboard(false, listWidth: 410)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(window.frame.size, original.size)
+    }
+
     func testToolbarStripIsInstalledOnce() {
         let window = makeStripWindow()
         defer { window.close() }

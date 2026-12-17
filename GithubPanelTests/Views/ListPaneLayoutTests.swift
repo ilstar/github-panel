@@ -4,6 +4,20 @@ import SwiftUI
 @testable import GithubPanel
 
 final class ListPaneLayoutTests: XCTestCase {
+    @MainActor
+    func testDashboardSidebarFillsWindowBeyondSavedListWidth() throws {
+        let backdrop = WindowBackdrop(listPaneWidth: 400, dashboardMode: true) { Color.red }
+            .frame(width: 900, height: 300)
+        let renderer = ImageRenderer(content: backdrop)
+        renderer.scale = 1
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        for x in [100, 450, 850] {
+            let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: 150)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(pixel.redComponent, 0.9)
+            XCTAssertLessThan(pixel.greenComponent, 0.4)
+        }
+    }
+
     func testWidthWithinLimitsIsKept() {
         XCTAssertEqual(ListPaneLayout.clampedWidth(650, totalWidth: 1400), 650)
     }
