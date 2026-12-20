@@ -87,6 +87,10 @@ actor SyncEngine {
     private let now: @Sendable () -> Date
     private let maxBackgroundRequests: Int
     private var inFlight: [Resource: Job] = [:]
+    /// How many loads of each resource have finished. `start` compares it across its cache check, which suspends.
+    private var finishedLoads: [Resource: Int] = [:]
+    /// How many requests for each resource joined a load already in flight. Read by tests.
+    private var joinedLoads: [Resource: Int] = [:]
     /// Background jobs waiting for a slot, oldest first.
     private var waiting: [Job] = []
     private var runningBackground = 0
@@ -198,14 +202,14 @@ actor SyncEngine {
             else { resource = .reviewPage(await cache.pagination(of: .reviewRequests)?.request ?? .init()) }
         default: break
         }
-        var fetchedAt: Date?
-        if maxAge > 0, let last = await store.syncState(for: resource.key)?.fetchedAt,
-           now().timeIntervalSince(last) < maxAge {
-            fetchedAt = last
-        }
-        var (credential, isFresh) = await MainActor.run { [cache, credential, fetchedAt] in
-            // A fresh `sync_state` counts only while the cache still holds what loaded.
-            (credential(), fetchedAt != nil && Self.cacheHolds(resource, cache: cache))
+        var credential: Credential?
+        var isFresh = false
+        while true {
+            let finished = finishedLoads[resource]
+            (credential, isFresh) = await freshness(of: resource, maxAge: maxAge)
+            // A load of this resource that finished while the cache was checked has left `inFlight` already, and
+            // may have saved what this wants. Check again rather than load it a second time.
+            if maxAge <= 0 || finishedLoads[resource] == finished { break }
         }
         guard let credential else { return Task { throw MissingTokenError() } }
         if case .currentUser = resource { isFresh = isFresh && login?.session == credential.session }
@@ -215,6 +219,7 @@ actor SyncEngine {
         // before a write the caller just made, so a request that wants nothing older waits for it and loads again.
         if let running, let task = running.task, maxAge > 0 || joinsLoadInFlight || !running.hasStarted {
             if priority > running.priority { promote(running) }
+            joinedLoads[resource, default: 0] += 1
             return task
         }
         if let backoff, backoff.session == credential.session, now() < backoff.until {
@@ -232,6 +237,24 @@ actor SyncEngine {
         return task
     }
 
+    /// How many requests for `resource` joined a load already in flight. Used by tests.
+    func joinCount(of resource: Resource) -> Int {
+        joinedLoads[resource] ?? 0
+    }
+
+    /// The credential to load with, and whether `resource` loaded within `maxAge` and the cache still holds it.
+    private func freshness(of resource: Resource, maxAge: TimeInterval) async -> (Credential?, Bool) {
+        var fetchedAt: Date?
+        if maxAge > 0, let last = await store.syncState(for: resource.key)?.fetchedAt,
+           now().timeIntervalSince(last) < maxAge {
+            fetchedAt = last
+        }
+        return await MainActor.run { [cache, credential, fetchedAt] in
+            // A fresh `sync_state` counts only while the cache still holds what loaded.
+            (credential(), fetchedAt != nil && Self.cacheHolds(resource, cache: cache))
+        }
+    }
+
     /// Cancels every load and forgets when resources last loaded, such as when the account changes.
     /// Results that still arrive are dropped, since their session no longer matches.
     func reset() async {
@@ -244,6 +267,8 @@ actor SyncEngine {
             job.slotWaiter = nil
         }
         waiting = []
+        finishedLoads = [:]
+        joinedLoads = [:]
         backoff = nil
         login = nil
         await store.removeSyncStates()
@@ -724,6 +749,7 @@ actor SyncEngine {
 
     private func finish(_ job: Job) {
         if inFlight[job.resource] === job { inFlight[job.resource] = nil }
+        finishedLoads[job.resource, default: 0] += 1
         guard job.holdsBackgroundSlot else { return }
         job.holdsBackgroundSlot = false
         runningBackground -= 1

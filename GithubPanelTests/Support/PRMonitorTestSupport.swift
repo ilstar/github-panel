@@ -21,104 +21,103 @@ func makeMonitor(api: FakeGitHubAPI = FakeGitHubAPI(),
               store: store)
 }
 
-final class FakeGitHubAPI: GitHubAPIClient {
-    var user = GitHubUser(login: "fred")
-    var rows: [PullRequestRow] = []
-    var historyPages: [Int: PullRequestHistoryPage] = [:]
-    var reviewRequests: ReviewRequests = .empty
-    var reviewRequestsHandler: ((String) async throws -> ReviewRequests)?
-    private(set) var fetchReviewRequestsTokens: [String] = []
-    var error: Error?
-    var mergeResult = true
+/// Records every call. SyncEngine calls it from many tasks at once, so every property is behind a lock.
+final class FakeGitHubAPI: GitHubAPIClient, @unchecked Sendable {
+    @Locked var user = GitHubUser(login: "fred")
+    @Locked var rows: [PullRequestRow] = []
+    @Locked var historyPages: [Int: PullRequestHistoryPage] = [:]
+    @Locked var reviewRequests: ReviewRequests = .empty
+    @Locked var reviewRequestsHandler: ((String) async throws -> ReviewRequests)? = nil
+    @Locked private(set) var fetchReviewRequestsTokens: [String] = []
+    @Locked var error: Error? = nil
+    @Locked var mergeResult = true
 
-    private(set) var fetchCurrentUserTokens: [String] = []
-    var openHandler: ((String) async throws -> OpenPullRequests)?
-    var userHandler: ((String) async throws -> GitHubUser)?
-    var historyHandler: ((String, String, Int, Int) async throws -> PullRequestHistoryPage)?
-    private(set) var historyUsernames: [String] = []
-    private(set) var fetchOpenPRTokens: [String] = []
-    private(set) var fetchClosedPRCalls: [(page: Int, perPage: Int)] = []
-    private(set) var enqueueCalls: [String] = []
-    private(set) var markReadyCalls: [String] = []
-    private let enableCallsLock = NSLock()
-    private var recordedEnableCalls: [String] = []
-    var enableCalls: [String] { enableCallsLock.withLock { recordedEnableCalls } }
-    private(set) var enableMergeMethods: [MergeMethod] = []
-    private(set) var disableCalls: [String] = []
-    private(set) var mergePullRequestCalls: [(repoFullName: String, number: Int, method: MergeMethod)] = []
-    private(set) var detailCalls: [(token: String, reference: PullRequestReference)] = []
-    var detailHandler: ((PullRequestReference) async throws -> PullRequestDetailContent)?
-    var changedFiles: [PullRequestFile] = []
-    var changedFilesHandler: ((String, String, String) async throws -> [PullRequestFile])?
-    private(set) var changedFilesCalls: [(token: String, repoFullName: String, baseSHA: String, headSHA: String)] = []
-    private(set) var setFileViewedCalls: [(token: String, pullRequestID: String, path: String, viewed: Bool)] = []
-    var setFileViewedHandler: ((String, String, Bool) async throws -> Void)?
-    var comments: PullRequestComments = .empty
-    private(set) var commentsLimits: [PullRequestCommentLimits] = []
-    private(set) var setResolvedCalls: [(token: String, threadID: String, resolved: Bool)] = []
-    var setResolvedHandler: ((String, Bool) async throws -> Void)?
-    var commentsHandler: ((PullRequestReference, PullRequestCommentLimits) async throws -> PullRequestComments)?
-    private(set) var commentsCalls: [(token: String, reference: PullRequestReference)] = []
-    private(set) var postCommentCalls: [(token: String, reference: PullRequestReference, comment: NewPullRequestComment)] = []
+    @Locked private(set) var fetchCurrentUserTokens: [String] = []
+    @Locked var openHandler: ((String) async throws -> OpenPullRequests)? = nil
+    @Locked var userHandler: ((String) async throws -> GitHubUser)? = nil
+    @Locked var historyHandler: ((String, String, Int, Int) async throws -> PullRequestHistoryPage)? = nil
+    @Locked private(set) var historyUsernames: [String] = []
+    @Locked private(set) var fetchOpenPRTokens: [String] = []
+    @Locked private(set) var fetchClosedPRCalls: [(page: Int, perPage: Int)] = []
+    @Locked private(set) var enqueueCalls: [String] = []
+    @Locked private(set) var markReadyCalls: [String] = []
+    @Locked private(set) var enableCalls: [String] = []
+    @Locked private(set) var enableMergeMethods: [MergeMethod] = []
+    @Locked private(set) var disableCalls: [String] = []
+    @Locked private(set) var mergePullRequestCalls: [(repoFullName: String, number: Int, method: MergeMethod)] = []
+    @Locked private(set) var detailCalls: [(token: String, reference: PullRequestReference)] = []
+    @Locked var detailHandler: ((PullRequestReference) async throws -> PullRequestDetailContent)? = nil
+    @Locked var changedFiles: [PullRequestFile] = []
+    @Locked var changedFilesHandler: ((String, String, String) async throws -> [PullRequestFile])? = nil
+    @Locked private(set) var changedFilesCalls: [(token: String, repoFullName: String, baseSHA: String, headSHA: String)] = []
+    @Locked private(set) var setFileViewedCalls: [(token: String, pullRequestID: String, path: String, viewed: Bool)] = []
+    @Locked var setFileViewedHandler: ((String, String, Bool) async throws -> Void)? = nil
+    @Locked var comments: PullRequestComments = .empty
+    @Locked private(set) var commentsLimits: [PullRequestCommentLimits] = []
+    @Locked private(set) var setResolvedCalls: [(token: String, threadID: String, resolved: Bool)] = []
+    @Locked var setResolvedHandler: ((String, Bool) async throws -> Void)? = nil
+    @Locked var commentsHandler: ((PullRequestReference, PullRequestCommentLimits) async throws -> PullRequestComments)? = nil
+    @Locked private(set) var commentsCalls: [(token: String, reference: PullRequestReference)] = []
+    @Locked private(set) var postCommentCalls: [(token: String, reference: PullRequestReference, comment: NewPullRequestComment)] = []
     /// Answers a posted comment with its REST ID. Without it, comments are numbered from 1.
-    var postCommentHandler: ((NewPullRequestComment, PullRequestReference) async throws -> Int)?
-    private(set) var editCalls: [(token: String, reference: PullRequestReference, title: String?, body: String?)] = []
-    var editHandler: ((PullRequestReference, String?, String?) async throws -> Void)?
-    private(set) var reviewCalls: [(token: String, reference: PullRequestReference, review: NewPullRequestReview)] = []
-    private(set) var updateBranchCalls: [(token: String, pullRequestID: String, expectedHeadSHA: String)] = []
-    private(set) var startPendingReviewCalls: [(token: String, pullRequestID: String, commitID: String)] = []
-    private(set) var pendingCommentCalls: [(token: String, reviewID: String, comment: PendingReviewComment)] = []
-    private(set) var submitPendingReviewCalls: [(token: String, reviewID: String, event: PullRequestReviewEvent, body: String)] = []
-    private(set) var deletePendingReviewCalls: [(token: String, reviewID: String)] = []
+    @Locked var postCommentHandler: ((NewPullRequestComment, PullRequestReference) async throws -> Int)? = nil
+    @Locked private(set) var editCalls: [(token: String, reference: PullRequestReference, title: String?, body: String?)] = []
+    @Locked var editHandler: ((PullRequestReference, String?, String?) async throws -> Void)? = nil
+    @Locked private(set) var reviewCalls: [(token: String, reference: PullRequestReference, review: NewPullRequestReview)] = []
+    @Locked private(set) var updateBranchCalls: [(token: String, pullRequestID: String, expectedHeadSHA: String)] = []
+    @Locked private(set) var startPendingReviewCalls: [(token: String, pullRequestID: String, commitID: String)] = []
+    @Locked private(set) var pendingCommentCalls: [(token: String, reviewID: String, comment: PendingReviewComment)] = []
+    @Locked private(set) var submitPendingReviewCalls: [(token: String, reviewID: String, event: PullRequestReviewEvent, body: String)] = []
+    @Locked private(set) var deletePendingReviewCalls: [(token: String, reviewID: String)] = []
     /// Answers a review with its REST ID. Without it, reviews are numbered from 1.
-    var reviewHandler: ((NewPullRequestReview, PullRequestReference) async throws -> Int)?
+    @Locked var reviewHandler: ((NewPullRequestReview, PullRequestReference) async throws -> Int)? = nil
     /// Answers with the started review's node ID. Without it, every review is `PRR_pending`.
-    var startPendingReviewHandler: ((String, String) async throws -> String)?
+    @Locked var startPendingReviewHandler: ((String, String) async throws -> String)? = nil
     /// Answers a draft with its REST ID, if any.
-    var pendingCommentHandler: ((PendingReviewComment, String) async throws -> Int?)?
+    @Locked var pendingCommentHandler: ((PendingReviewComment, String) async throws -> Int?)? = nil
     /// Answers a submitted pending review with its REST ID, if any.
-    var submitPendingReviewHandler: ((String, PullRequestReviewEvent, String) async throws -> Int?)?
-    var deletePendingReviewHandler: ((String) async throws -> Void)?
-    var checks: PullRequestChecks = .empty
-    var checksHandler: ((PullRequestReference) async throws -> PullRequestChecks)?
-    var reviewerCandidates: [ReviewerCandidate] = []
-    private(set) var reviewerCandidateCalls: [(token: String, reference: PullRequestReference, query: String)] = []
-    var mentionCandidates: [MentionCandidate] = []
-    private(set) var mentionCandidateCalls: [(token: String, reference: PullRequestReference, query: String)] = []
-    private(set) var setReviewRequestedCalls: [(token: String, reference: PullRequestReference, name: String,
-                                                kind: PullRequestReviewer.Kind, requested: Bool)] = []
-    var setReviewRequestedHandler: ((PullRequestReference, String, PullRequestReviewer.Kind, Bool) async throws -> Void)?
-    private(set) var checksCalls: [(token: String, reference: PullRequestReference)] = []
-    private(set) var rerunCalls: [(token: String, repoFullName: String, rerun: CheckRerun)] = []
-    var enableHandler: ((String) async -> Void)?
-    var openSSOAuthorizationURL: URL?
-    var enqueueHandler: ((String) async -> Void)?
+    @Locked var submitPendingReviewHandler: ((String, PullRequestReviewEvent, String) async throws -> Int?)? = nil
+    @Locked var deletePendingReviewHandler: ((String) async throws -> Void)? = nil
+    @Locked var checks: PullRequestChecks = .empty
+    @Locked var checksHandler: ((PullRequestReference) async throws -> PullRequestChecks)? = nil
+    @Locked var reviewerCandidates: [ReviewerCandidate] = []
+    @Locked private(set) var reviewerCandidateCalls: [(token: String, reference: PullRequestReference, query: String)] = []
+    @Locked var mentionCandidates: [MentionCandidate] = []
+    @Locked private(set) var mentionCandidateCalls: [(token: String, reference: PullRequestReference, query: String)] = []
+    @Locked private(set) var setReviewRequestedCalls: [(token: String, reference: PullRequestReference, name: String,
+                                                        kind: PullRequestReviewer.Kind, requested: Bool)] = []
+    @Locked var setReviewRequestedHandler: ((PullRequestReference, String, PullRequestReviewer.Kind, Bool) async throws -> Void)? = nil
+    @Locked private(set) var checksCalls: [(token: String, reference: PullRequestReference)] = []
+    @Locked private(set) var rerunCalls: [(token: String, repoFullName: String, rerun: CheckRerun)] = []
+    @Locked var enableHandler: ((String) async -> Void)? = nil
+    @Locked var openSSOAuthorizationURL: URL? = nil
+    @Locked var enqueueHandler: ((String) async -> Void)? = nil
 
     func fetchCurrentUser(token: String) async throws -> GitHubUser {
         if let error { throw error }
-        fetchCurrentUserTokens.append(token)
+        $fetchCurrentUserTokens.append(token)
         if let userHandler { return try await userHandler(token) }
         return user
     }
 
-    private(set) var openPageRequests: [PullRequestPageRequest] = []
-    private(set) var reviewPageRequests: [PullRequestPageRequest] = []
-    var openPageHandler: ((PullRequestPageRequest) async throws -> OpenPullRequests)?
+    @Locked private(set) var openPageRequests: [PullRequestPageRequest] = []
+    @Locked private(set) var reviewPageRequests: [PullRequestPageRequest] = []
+    @Locked var openPageHandler: ((PullRequestPageRequest) async throws -> OpenPullRequests)? = nil
 
     func fetchOpenPRPage(token: String, request: PullRequestPageRequest) async throws -> OpenPullRequests {
-        openPageRequests.append(request)
+        $openPageRequests.append(request)
         if let openPageHandler { return try await openPageHandler(request) }
         return try await fetchOpenPRs(token: token).page(request)
     }
 
     func fetchReviewRequestPage(token: String, request: PullRequestPageRequest,
                                 hidden: [String: HiddenReviewRequest]) async throws -> ReviewRequests {
-        reviewPageRequests.append(request)
+        $reviewPageRequests.append(request)
         return try await fetchReviewRequests(token: token).page(request, hidden: hidden)
     }
 
     func fetchOpenPRs(token: String) async throws -> OpenPullRequests {
-        fetchOpenPRTokens.append(token)
+        $fetchOpenPRTokens.append(token)
         if let openHandler { return try await openHandler(token) }
         if let error { throw error }
         return OpenPullRequests(login: user.login,
@@ -128,8 +127,8 @@ final class FakeGitHubAPI: GitHubAPIClient {
 
     func fetchClosedPRs(token: String, username: String, page: Int, perPage: Int) async throws -> PullRequestHistoryPage {
         if let error { throw error }
-        historyUsernames.append(username)
-        fetchClosedPRCalls.append((page, perPage))
+        $historyUsernames.append(username)
+        $fetchClosedPRCalls.append((page, perPage))
         if let historyHandler { return try await historyHandler(token, username, page, perPage) }
         return historyPages[page] ?? PullRequestHistoryPage(rows: [],
                                                             page: page,
@@ -139,156 +138,187 @@ final class FakeGitHubAPI: GitHubAPIClient {
 
     func fetchReviewRequests(token: String) async throws -> ReviewRequests {
         if let error { throw error }
-        fetchReviewRequestsTokens.append(token)
+        $fetchReviewRequestsTokens.append(token)
         if let reviewRequestsHandler { return try await reviewRequestsHandler(token) }
         return reviewRequests
     }
 
     func enqueuePullRequest(token: String, pullRequestID: String) async throws {
         if let error { throw error }
-        enqueueCalls.append(pullRequestID)
+        $enqueueCalls.append(pullRequestID)
         await enqueueHandler?(pullRequestID)
     }
 
     func markPullRequestReadyForReview(token: String, pullRequestID: String) async throws {
         if let error { throw error }
-        markReadyCalls.append(pullRequestID)
+        $markReadyCalls.append(pullRequestID)
     }
 
     func enableAutoMerge(token: String, pullRequestID: String, mergeMethod: MergeMethod) async throws {
         if let error { throw error }
-        enableCallsLock.withLock {
-            recordedEnableCalls.append(pullRequestID)
-            enableMergeMethods.append(mergeMethod)
-        }
+        $enableCalls.append(pullRequestID)
+        $enableMergeMethods.append(mergeMethod)
         await enableHandler?(pullRequestID)
     }
 
     func disableAutoMerge(token: String, pullRequestID: String) async throws {
         if let error { throw error }
-        disableCalls.append(pullRequestID)
+        $disableCalls.append(pullRequestID)
     }
 
     func mergePullRequest(token: String, repoFullName: String, number: Int, method: MergeMethod) async throws -> Bool {
         if let error { throw error }
-        mergePullRequestCalls.append((repoFullName, number, method))
+        $mergePullRequestCalls.append((repoFullName, number, method))
         return mergeResult
     }
 
     func fetchPullRequestDetail(token: String, reference: PullRequestReference) async throws -> PullRequestDetailContent {
         if let error { throw error }
-        detailCalls.append((token, reference))
+        $detailCalls.append((token, reference))
         guard let detailHandler else { throw URLError(.fileDoesNotExist) }
         return try await detailHandler(reference)
     }
 
     func fetchChangedFiles(token: String, repoFullName: String, baseSHA: String, headSHA: String) async throws -> [PullRequestFile] {
         if let error { throw error }
-        changedFilesCalls.append((token, repoFullName, baseSHA, headSHA))
+        $changedFilesCalls.append((token, repoFullName, baseSHA, headSHA))
         if let changedFilesHandler { return try await changedFilesHandler(repoFullName, baseSHA, headSHA) }
         return changedFiles
     }
 
     func setFileViewed(token: String, pullRequestID: String, path: String, viewed: Bool) async throws {
         if let error { throw error }
-        setFileViewedCalls.append((token, pullRequestID, path, viewed))
+        $setFileViewedCalls.append((token, pullRequestID, path, viewed))
         try await setFileViewedHandler?(pullRequestID, path, viewed)
     }
 
     func fetchPullRequestComments(token: String, reference: PullRequestReference,
                                   limits: PullRequestCommentLimits) async throws -> PullRequestComments {
         if let error { throw error }
-        commentsCalls.append((token, reference))
-        commentsLimits.append(limits)
+        $commentsCalls.append((token, reference))
+        $commentsLimits.append(limits)
         if let commentsHandler { return try await commentsHandler(reference, limits) }
         return comments
     }
 
     func postPullRequestComment(token: String, reference: PullRequestReference, comment: NewPullRequestComment) async throws -> Int {
         if let error { throw error }
-        postCommentCalls.append((token, reference, comment))
+        let count = $postCommentCalls.append((token, reference, comment))
         if let postCommentHandler { return try await postCommentHandler(comment, reference) }
-        return postCommentCalls.count
+        return count
     }
 
     func setReviewThreadResolved(token: String, threadID: String, resolved: Bool) async throws {
         if let error { throw error }
-        setResolvedCalls.append((token, threadID, resolved))
+        $setResolvedCalls.append((token, threadID, resolved))
         try await setResolvedHandler?(threadID, resolved)
     }
 
     func editPullRequest(token: String, reference: PullRequestReference, title: String?, body: String?) async throws {
         if let error { throw error }
-        editCalls.append((token, reference, title, body))
+        $editCalls.append((token, reference, title, body))
         try await editHandler?(reference, title, body)
     }
 
     func submitReview(token: String, reference: PullRequestReference, review: NewPullRequestReview) async throws -> Int {
         if let error { throw error }
-        reviewCalls.append((token, reference, review))
+        let count = $reviewCalls.append((token, reference, review))
         if let reviewHandler { return try await reviewHandler(review, reference) }
-        return reviewCalls.count
+        return count
     }
 
     func updatePullRequestBranch(token: String, pullRequestID: String, expectedHeadSHA: String) async throws {
         if let error { throw error }
-        updateBranchCalls.append((token, pullRequestID, expectedHeadSHA))
+        $updateBranchCalls.append((token, pullRequestID, expectedHeadSHA))
     }
 
     func startPendingReview(token: String, pullRequestID: String, commitID: String) async throws -> String {
         if let error { throw error }
-        startPendingReviewCalls.append((token, pullRequestID, commitID))
+        $startPendingReviewCalls.append((token, pullRequestID, commitID))
         if let startPendingReviewHandler { return try await startPendingReviewHandler(pullRequestID, commitID) }
         return "PRR_pending"
     }
 
     func addPendingReviewComment(token: String, reviewID: String, comment: PendingReviewComment) async throws -> Int? {
         if let error { throw error }
-        pendingCommentCalls.append((token, reviewID, comment))
+        $pendingCommentCalls.append((token, reviewID, comment))
         return try await pendingCommentHandler?(comment, reviewID) ?? nil
     }
 
     func submitPendingReview(token: String, reviewID: String, event: PullRequestReviewEvent, body: String) async throws -> Int? {
         if let error { throw error }
-        submitPendingReviewCalls.append((token, reviewID, event, body))
+        $submitPendingReviewCalls.append((token, reviewID, event, body))
         return try await submitPendingReviewHandler?(reviewID, event, body) ?? nil
     }
 
     func deletePendingReview(token: String, reviewID: String) async throws {
         if let error { throw error }
-        deletePendingReviewCalls.append((token, reviewID))
+        $deletePendingReviewCalls.append((token, reviewID))
         try await deletePendingReviewHandler?(reviewID)
     }
 
     func fetchPullRequestChecks(token: String, reference: PullRequestReference) async throws -> PullRequestChecks {
         if let error { throw error }
-        checksCalls.append((token, reference))
+        $checksCalls.append((token, reference))
         if let checksHandler { return try await checksHandler(reference) }
         return checks
     }
 
     func rerunChecks(token: String, repoFullName: String, rerun: CheckRerun) async throws {
         if let error { throw error }
-        rerunCalls.append((token, repoFullName, rerun))
+        $rerunCalls.append((token, repoFullName, rerun))
     }
 
     func fetchReviewerCandidates(token: String, reference: PullRequestReference, query: String) async throws -> [ReviewerCandidate] {
         if let error { throw error }
-        reviewerCandidateCalls.append((token, reference, query))
+        $reviewerCandidateCalls.append((token, reference, query))
         return reviewerCandidates
     }
 
     func searchMentionCandidates(token: String, reference: PullRequestReference, query: String) async throws -> [MentionCandidate] {
         if let error { throw error }
-        mentionCandidateCalls.append((token, reference, query))
+        $mentionCandidateCalls.append((token, reference, query))
         return mentionCandidates
     }
 
     func setReviewRequested(token: String, reference: PullRequestReference, name: String,
                             kind: PullRequestReviewer.Kind, requested: Bool) async throws {
         if let error { throw error }
-        setReviewRequestedCalls.append((token, reference, name, kind, requested))
+        $setReviewRequestedCalls.append((token, reference, name, kind, requested))
         try await setReviewRequestedHandler?(reference, name, kind, requested)
+    }
+}
+
+/// A value read and written under a lock, for fakes that the code under test calls from several tasks at once.
+/// Assigning through the property replaces the whole value; use `$name.append` or `$name.mutate` to change it in
+/// place without losing a concurrent change.
+@propertyWrapper
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+
+    var projectedValue: Locked<Value> { self }
+
+    @discardableResult
+    func mutate<T>(_ body: (inout Value) throws -> T) rethrows -> T {
+        try lock.withLock { try body(&value) }
+    }
+}
+
+extension Locked where Value: RangeReplaceableCollection {
+    /// Appends `element` and returns the new count.
+    @discardableResult
+    func append(_ element: Value.Element) -> Int {
+        mutate { $0.append(element); return $0.count }
     }
 }
 
@@ -399,7 +429,8 @@ final class FakeHookRunner: PullRequestHookRunning {
 }
 
 final class FakeDateProvider: DateProviding {
-    var now: Date
+    /// SyncEngine reads it from its own actor.
+    @Locked var now: Date
 
     init(now: Date) {
         self.now = now
