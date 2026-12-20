@@ -93,7 +93,9 @@ final class PRMonitorRefreshTests: XCTestCase {
         let first = Task { await monitor.refreshNow() }
         await gate.waitForRequestCount(1)
         let second = Task { await monitor.refreshNow() }
-        await Task.yield()
+        // The second refresh suspends several times before it reaches the engine. Resuming the first request before
+        // then would let it finish, and the second refresh would rightly send its own request, which nothing resumes.
+        await waitUntil { await monitor.syncEngine.joinCount(of: .openPage(PullRequestPageRequest())) == 1 }
 
         let requestCount = await gate.requestCount
         XCTAssertEqual(requestCount, 1)

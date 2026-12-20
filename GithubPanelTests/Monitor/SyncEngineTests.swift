@@ -90,6 +90,34 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(cache.entry(for: reference(1))?.content.detail.title, "Loaded")
     }
 
+    func testARequestMadeAsALoadOfItFinishesUsesThatLoad() async throws {
+        // The load can finish while the request checks the cache, which suspends, so repeat to hit that window.
+        for number in 1...100 {
+            let api = loadingAPI()
+            let gate = Gate()
+            let requested = expectation(description: "Detail \(number) requested")
+            // A second request is the bug this looks for, so it fails the count below instead of crashing.
+            requested.assertForOverFulfill = false
+            api.detailHandler = { reference in
+                requested.fulfill()
+                await gate.wait()
+                return detailContent(for: reference, title: "Preloaded")
+            }
+            let cache = PullRequestCache()
+            let engine = makeEngine(api: api, cache: cache)
+            let preload = await engine.start(.detail(reference(number)), priority: .background)
+            await fulfillment(of: [requested], timeout: 5)
+
+            let opened = Task { try await engine.request(.detail(reference(number)), maxAge: .infinity) }
+            await gate.open()
+            try await preload.value
+            try await opened.value
+
+            XCTAssertEqual(api.detailCalls.count, 1, "Attempt \(number)")
+            XCTAssertEqual(cache.entry(for: reference(number))?.content.detail.title, "Preloaded")
+        }
+    }
+
     func testARefreshAfterAWriteLoadsAgainInsteadOfJoiningARequestAlreadySent() async throws {
         let api = loadingAPI()
         let gate = Gate()

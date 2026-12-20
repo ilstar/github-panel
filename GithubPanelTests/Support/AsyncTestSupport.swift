@@ -9,9 +9,25 @@ func XCTAssertThrowsAsync(_ expression: @autoclosure () async throws -> Void,
     } catch {}
 }
 
+/// Waits until `condition` holds, for work that reaches its next step after an unknown number of suspensions.
+/// Fails the test if it doesn't hold within `timeout` seconds.
+@MainActor
+func waitUntil(timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line,
+               _ condition: () async -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while await !condition() {
+        guard Date() < deadline else {
+            XCTFail("Timed out waiting for the condition", file: file, line: line)
+            return
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000)
+    }
+}
+
 /// A clock tests move by hand.
 final class TestClock: @unchecked Sendable {
-    var now = Date(timeIntervalSince1970: 0)
+    /// SyncEngine reads it from its own actor.
+    @Locked var now = Date(timeIntervalSince1970: 0)
 }
 
 /// Holds fake GitHub calls until the test opens it.
