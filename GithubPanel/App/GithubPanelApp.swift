@@ -22,8 +22,8 @@ struct GithubPanelApp: App {
             NotificationManager.shared.openPullRequest = { [monitor] reference in
                 monitor.showPullRequest(reference)
             }
-            KeyboardShortcuts.onKeyUp(for: .toggleApp) {
-                AppVisibility.toggle()
+            KeyboardShortcuts.onKeyUp(for: .showApp) {
+                AppVisibility.show()
             }
         }
 

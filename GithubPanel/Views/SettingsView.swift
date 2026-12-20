@@ -169,7 +169,7 @@ struct SettingsView: View {
 
     private var shortcutSection: some View {
         Section {
-            KeyboardShortcuts.Recorder("Show/Hide App", name: .toggleApp)
+            KeyboardShortcuts.Recorder("Show App", name: .showApp)
         } header: {
             Text("Shortcut")
         }
